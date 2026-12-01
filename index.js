@@ -15,6 +15,8 @@ const {
     getInfo
 } = require('discord-hybrid-sharding');
 
+const { ITEMS, economy } = require('./economy');
+
 const token = process.env.DISCORD_TOKEN;
 
 if (!token) {
@@ -65,7 +67,12 @@ const commands = [
             const embed = new EmbedBuilder()
                 .setColor(0x0099ff)
                 .setTitle('Shop')
-                .setDescription('Lo Shop e i soldi virtuali sono in arrivo (soldi tramite /balance e shop con /shop)')
+                .setDescription('Oggetti collezionabili virtuali. Usa `/shop_buy` per acquistare.')
+                .addFields(ITEMS.map((item) => ({
+                    name: `${item.name} — ${item.price} monete`,
+                    value: `Codice: \`${item.id}\``,
+                    inline: true,
+                })))
                 .setTimestamp();
 
             await interaction.reply({ embeds: [embed] });
@@ -73,9 +80,64 @@ const commands = [
     },
     {
         data: new SlashCommandBuilder()
+            .setName('balance')
+            .setDescription('Mostra il tuo saldo di monete virtuali.'),
+        execute: async (interaction) => {
+            const balance = await economy.getBalance(interaction.user.id);
+            await interaction.reply(`Hai **${balance} monete** virtuali.`);
+        },
+    },
+    {
+        data: new SlashCommandBuilder()
             .setName('shop_buy')
-            .setDescription('Acquista un oggetto dallo shop.'),
-        execute: async (interaction) => interaction.reply('Funzione di acquisto in arrivo!'),
+            .setDescription('Acquista un oggetto virtuale dallo shop.')
+            .addStringOption((option) => option
+                .setName('oggetto')
+                .setDescription('Oggetto da acquistare')
+                .setRequired(true)
+                .addChoices(...ITEMS.map((item) => ({
+                    name: `${item.name} — ${item.price} monete`,
+                    value: item.id,
+                }))))
+            .addIntegerOption((option) => option
+                .setName('quantita')
+                .setDescription('Quantità da acquistare (da 1 a 10)')
+                .setMinValue(1)
+                .setMaxValue(10)
+                .setRequired(false)),
+        execute: async (interaction) => {
+            const itemId = interaction.options.getString('oggetto', true);
+            const quantity = interaction.options.getInteger('quantita') || 1;
+            const purchase = await economy.purchase(interaction.user.id, itemId, quantity);
+
+            if (!purchase.success) {
+                await interaction.reply({
+                    content: `Saldo insufficiente: servono ${purchase.totalPrice} monete, ne hai ${purchase.balance}.`,
+                    ephemeral: true,
+                });
+                return;
+            }
+
+            await interaction.reply(
+                `Hai acquistato **${quantity} × ${purchase.item.name}** per ${purchase.totalPrice} monete. `
+                + `Oggetti nell’inventario: ${purchase.inventoryCount}. Saldo: ${purchase.balance} monete.`,
+            );
+        },
+    },
+    {
+        data: new SlashCommandBuilder()
+            .setName('inventory')
+            .setDescription('Mostra gli oggetti virtuali che possiedi.'),
+        execute: async (interaction) => {
+            const inventory = await economy.getInventory(interaction.user.id);
+            const ownedItems = ITEMS
+                .filter((item) => inventory[item.id] > 0)
+                .map((item) => `**${item.name}** × ${inventory[item.id]}`);
+
+            await interaction.reply(ownedItems.length
+                ? `Il tuo inventario:\n${ownedItems.join('\n')}`
+                : 'Il tuo inventario è vuoto. Visita `/shop` per vedere gli oggetti disponibili.');
+        },
     },
     {
         data: new SlashCommandBuilder()
